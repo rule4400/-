@@ -1,0 +1,13 @@
+# 個人情報や大きなファイルを GitHub に上げないための設定
+.venv/
+models/
+__pycache__/
+*.txt
+!requirements.txt
+*.m4a
+*.mp3
+*.wav
+*.mp4
+*.mov
+*.aac
+*.webm

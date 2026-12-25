@@ -29,29 +29,38 @@ progress{width:100%;height:14px;accent-color:var(--main)}
 <section class="card" id="s1">
 <label for="file" style="margin-top:0">音声ファイル</label>
 <input type="file" id="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.aac,.mp4,.mov,.webm">
-<label for="words">必ず伏せたい言葉（なくても使えます）</label>
-<p class="sub">1行に1つ。同じ人の読み方や別の漢字は「、」で並べます。例：能登、のと、ノト</p>
-<textarea id="words" rows="4"></textarea>
-<p class="sub">ここに書いた内容は保存されません。</p>
+<p></p>
 <button class="main" id="go">文字起こしを始める</button>
 <div id="prog" hidden><p id="msg" role="status"></p><progress id="pg" max="1"></progress></div>
 <p id="err" role="alert"></p>
 </section>
 <section id="s2" hidden>
-<h2>伏せる場所を確認</h2>
+<div id="rawintro">
+<h2>1. 文字起こしの結果</h2>
+<p class="sub">まだ伏せていません。このままAIに貼り付けないでください。聞き間違いは「直す」で修正できます。名前を直しておくと、伏せ漏れが減ります。</p>
+</div>
+<div id="maskintro" hidden>
+<h2>2. 伏せる場所を確認</h2>
 <p class="sub">黒い札を押すと、伏せるのをやめて元の言葉に戻します。伏せ足りない言葉は、文字をなぞって選ぶと「伏せる」が出ます。どちらも全体に反映されます。</p>
 <p class="sub">自動の伏せ字には漏れがあります。印のない行も、ひと通り読んでください。</p>
 <div class="topics" id="topics"></div>
+</div>
 <audio id="au" hidden></audio>
 <div class="card" id="rows" style="margin-top:14px;padding:4px 12px"></div>
-<p style="margin-top:14px"><button id="again">別のファイルを始める</button></p>
+<div class="card" id="wordbox" style="margin-top:14px">
+<label for="words" style="margin-top:0">必ず伏せたい言葉（なくても使えます）</label>
+<p class="sub">1行に1つ。同じ人の読み方や別の漢字は「、」で並べます。例：能登、のと、ノト</p>
+<textarea id="words" rows="4"></textarea>
+<p class="sub">ここに書いた内容は保存されません。</p>
+</div>
+<p style="margin-top:14px"><button id="back" hidden>文字起こしの結果に戻る</button> <button id="again">別のファイルを始める</button></p>
 </section>
 </main>
 <button class="main" id="pick" hidden>伏せる</button>
-<div id="bar" hidden><div><span id="left" role="status"></span><button id="copy" class="main">伏せ字済みをコピー</button><button id="save">ファイルに保存</button></div></div>
+<div id="bar" hidden><div><span id="left" role="status"></span><button id="mask" class="main">伏せ字にする</button><button id="copy" class="main">伏せ字済みをコピー</button><button id="save">ファイルに保存</button></div></div>
 <script>
 const $=i=>document.getElementById(i),token=location.hash.slice(1);
-let rows=[],res=[],manual=[],allow=[],stopAt=0,picked="",seq=0;
+let stage="raw",rows=[],res=[],manual=[],allow=[],stopAt=0,picked="",seq=0;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const btn=(x,f,c)=>{const b=el("button",c,x);b.onclick=f;return b};
 const clock=s=>{s=Math.floor(s);const p=n=>String(n).padStart(2,"0");return (s>=3600?Math.floor(s/3600)+":":"")+p(Math.floor(s/60)%60)+":"+p(s%60)};
@@ -70,26 +79,31 @@ $("go").onclick=async()=>{
       const p=Math.round((j.ratio||0)*100);$("msg").textContent=j.message+(p?` ${p}%`:"");
       if(p)$("pg").value=j.ratio;else $("pg").removeAttribute("value")}
     if(!rows.length)throw Error("言葉を聞き取れませんでした。");
-    $("au").src=URL.createObjectURL(f);await update();$("s1").hidden=true;$("s2").hidden=$("bar").hidden=false;scrollTo(0,0)
+    $("au").src=URL.createObjectURL(f);show("raw");$("s1").hidden=true;$("s2").hidden=$("bar").hidden=false
   }catch(e){fail(e)}};
+function show(s){stage=s;const m=s==="mask";$("rawintro").hidden=$("wordbox").hidden=$("mask").hidden=m;
+  $("maskintro").hidden=$("back").hidden=$("copy").hidden=$("save").hidden=!m;$("pick").hidden=true;draw();scrollTo(0,0)}
+$("mask").onclick=async()=>{$("mask").disabled=true;try{await update();show("mask")}catch(e){fail2(e)}$("mask").disabled=false};
+$("back").onclick=()=>show("raw");
 async function update(){
   const n=++seq;
   const r=await api("/redact",{texts:rows.map(r=>r.text),words:$("words").value,manual,allow});
-  if(n===seq){res=r;draw()}}
+  if(n===seq){res=r;if(stage==="mask")draw()}}
 const need=i=>res[i].flags.length>0&&!rows[i].ok&&!rows[i].hide;
 const masked=i=>{let o="",p=0;const u=Array.from(res[i].text);for(const s of res[i].spans){o+=u.slice(p,s.s).join("")+s.label;p=s.e}return o+u.slice(p).join("")};
 function draw(){
-  const box=$("rows");box.replaceChildren();
+  const box=$("rows"),raw=stage==="raw";box.replaceChildren();
   rows.forEach((r,i)=>{
-    const d=el("div","row"+(need(i)?" need":"")+(r.hide?" hiddenrow":"")),h=el("div","head");
-    h.append(el("span","time",clock(r.start)),btn("聞く",()=>play(i)),btn("直す",()=>edit(i,d)),btn(r.hide?"行を戻す":"行ごと伏せる",()=>{r.hide=!r.hide;draw()}));
-    if(need(i))h.append(btn("確認した",()=>{r.ok=true;draw()}),el("span","flag","要確認："+res[i].flags.join("、")));
-    const p=el("p","text"),u=Array.from(r.text);let q=0;p.dataset.t="1";
-    for(const s of res[i].spans){
+    const nd=!raw&&need(i),d=el("div","row"+(nd?" need":"")+(r.hide?" hiddenrow":"")),h=el("div","head");
+    h.append(el("span","time",clock(r.start)),btn("聞く",()=>play(i)),btn("直す",()=>edit(i,d)));if(!raw)h.append(btn(r.hide?"行を戻す":"行ごと伏せる",()=>{r.hide=!r.hide;draw()}));
+    if(nd)h.append(btn("確認した",()=>{r.ok=true;draw()}),el("span","flag","要確認："+res[i].flags.join("、")));
+    const p=el("p","text"),u=Array.from(r.text);let q=0;if(!raw)p.dataset.t="1";
+    for(const s of raw?[]:res[i].spans){
       p.append(u.slice(q,s.s).join(""));const w=u.slice(s.s,s.e).join("");
-      const b=btn(s.label,()=>{if(manual.includes(w))manual=manual.filter(x=>x!==w);else if(s.label.startsWith("[伏せ字"))return alert("最初の画面で指定した言葉です。");else allow.push(w);update().catch(fail2)},"mask");
+      const b=btn(s.label,()=>{if(manual.includes(w))manual=manual.filter(x=>x!==w);else if(s.label.startsWith("[伏せ字"))return alert("「必ず伏せたい言葉」で指定した言葉です。戻って消すと元に戻せます。");else allow.push(w);update().catch(fail2)},"mask");
       b.title="元の言葉："+w;p.append(b);q=s.e}
     p.append(u.slice(q).join(""));d.append(h,p);box.append(d)});
+  if(raw)return $("left").textContent="まだ伏せていません";
   const left=rows.filter((_,i)=>need(i)).length;
   $("left").textContent=left?`要確認があと${left}行あります`:"要確認の行はすべて確認済みです";
   $("copy").disabled=$("save").disabled=left>0;
@@ -100,7 +114,7 @@ function play(i){const a=$("au");a.currentTime=rows[i].start;stopAt=rows[i+1]?ro
 $("au").ontimeupdate=()=>{if($("au").currentTime>=stopAt)$("au").pause()};
 function edit(i,d){const a=el("textarea");a.rows=4;a.value=rows[i].text;a.setAttribute("aria-label","文字を直す");
   d.querySelector(".text").replaceWith(a);a.focus();
-  a.after(btn("直した内容にする",()=>{const v=a.value.replace(/\s*\n\s*/g," ").trim();rows[i].text=v;rows[i].ok=false;update().catch(fail2)},"main"))}
+  a.after(btn("直した内容にする",()=>{const v=a.value.replace(/\s*\n\s*/g," ").trim();rows[i].text=v;rows[i].ok=false;stage==="raw"?draw():update().catch(fail2)},"main"))}
 document.addEventListener("selectionchange",()=>{
   const s=getSelection(),t=s.toString().trim(),n=s.anchorNode&&s.anchorNode.parentElement,m=s.focusNode&&s.focusNode.parentElement;
   const ok=t&&!t.includes("\n")&&n&&m&&s.anchorNode===s.focusNode&&n.dataset.t;

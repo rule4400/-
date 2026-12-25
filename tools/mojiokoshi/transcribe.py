@@ -66,7 +66,8 @@ def prepare(progress):
 
 def load_audio(fileobj):
     rs, out = av.AudioResampler(format="s16", layout="mono", rate=RATE), []
-    with av.open(fileobj) as c:
+    # mode を省くと、一時ファイルの種類によって書き出し用と誤判定される（Could not determine output format）
+    with av.open(fileobj, mode="r") as c:
         if not c.streams.audio:
             raise RuntimeError("このファイルには音声が入っていません。")
         for frame in c.decode(audio=0):
